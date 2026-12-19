@@ -1,35 +1,33 @@
-
-import { useRef, useState } from "react";
-
-const processingSteps = [
-  { number: "01", title: "Document Upload", description: "Securely upload your invoice document" },
-  { number: "02", title: "Data Extraction", description: "Read vendor and invoice details" },
-  { number: "03", title: "Validation", description: "Check invoice information and totals" },
-  { number: "04", title: "Risk Analysis", description: "Identify duplicate and suspicious invoices" },
-  { number: "05", title: "Approval", description: "Send invoice for human review" },
-];
-
-export default function UploadInvoice() {
+function UploadInvoice() {
   const fileInputRef = useRef(null);
-
   const [selectedFile, setSelectedFile] = useState(null);
+  const [extractedData, setExtractedData] = useState(null);
+  const [extracting, setExtracting] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [processing, setProcessing] = useState(false);
   const [completedSteps, setCompletedSteps] = useState([]);
-  const [status, setStatus] = useState("");
   const [error, setError] = useState("");
+  const [status, setStatus] = useState("");
 
-  const validateFile = (file) => {
+  const steps = [
+    ["01", "Document Upload", "Securely upload invoice document"],
+    ["02", "Data Extraction", "Read vendor and invoice details"],
+    ["03", "Validation", "Check invoice information and totals"],
+    ["04", "Risk Analysis", "Identify duplicate and suspicious invoices"],
+    ["05", "Approval", "Send invoice for human review"],
+  ];
+
+  const handleFileSelected = async (file) => {
     setError("");
     setStatus("");
+    setExtractedData(null);
     setCompletedSteps([]);
 
     if (!file) return;
 
-    const allowed = ["application/pdf", "image/jpeg", "image/png"];
-
-    if (!allowed.includes(file.type)) {
-      setError("Please select a PDF, JPG or PNG file.");
+    const allowedTypes = ["application/pdf", "image/jpeg", "image/png"];
+    if (!allowedTypes.includes(file.type)) {
+      setError("Invalid format. Please upload PDF, JPG or PNG.");
       return;
     }
 
@@ -39,47 +37,24 @@ export default function UploadInvoice() {
     }
 
     setSelectedFile(file);
-  };
+    setExtracting(true);
+    setStatus("Extracting details from receipt automatically...");
 
-  const handleFileChange = (event) => {
-    validateFile(event.target.files?.[0]);
-    event.target.value = "";
-  };
-
-  const handleDrop = (event) => {
-    event.preventDefault();
-    setDragging(false);
-    validateFile(event.dataTransfer.files?.[0]);
-  };
-
-  const removeFile = () => {
-    setSelectedFile(null);
-    setStatus("");
-    setError("");
-    setCompletedSteps([]);
-  };
-
-  const handleProcess = () => {
-    if (!selectedFile || processing) return;
-
-    setProcessing(true);
-    setStatus("Processing invoice demo...");
-    setCompletedSteps([]);
-
-    let step = 0;
-
-    const interval = setInterval(() => {
-      step++;
-      setCompletedSteps((previous) => [...previous, step]);
-
-      if (step >= processingSteps.length) {
-        clearInterval(interval);
-        setProcessing(false);
-        setStatus(
-          "Demo completed. Backend OCR and AI integration is pending."
-        );
-      }
-    }, 700);
+    try {
+      const data = await extractInvoice(file);
+      const info = data.extracted || {};
+      setExtractedData(info);
+      setStatus(
+        data.warning
+          ? `${data.warning} Using defaults for AI review.`
+          : `Extracted: ${info.supplier} | ${info.invoice_number} | ₹${info.amount} | Due: ${info.due_date}`
+      );
+    } catch (err) {
+      setError(`Could not read receipt: ${err.message}`);
+      setStatus("");
+    } finally {
+      setExtracting(false);
+    }
   };
 
   const formatSize = (size) =>
@@ -87,12 +62,51 @@ export default function UploadInvoice() {
       ? `${(size / 1024).toFixed(1)} KB`
       : `${(size / (1024 * 1024)).toFixed(2)} MB`;
 
+  const handleProcess = () => {
+    if (!selectedFile || processing || extracting) return;
+
+    setProcessing(true);
+    setStatus("Processing invoice with Finora AI...");
+    setCompletedSteps([]);
+
+    let currentStep = 0;
+
+    const timer = setInterval(async () => {
+      currentStep += 1;
+      setCompletedSteps((previous) => [...previous, currentStep]);
+
+      if (currentStep >= steps.length) {
+        clearInterval(timer);
+        setProcessing(false);
+        try {
+          const info = extractedData || {};
+          const result = await verifyInvoice({
+            invoice_number: info.invoice_number || "INV-AUTO",
+            supplier: info.supplier || "Unknown Vendor",
+            amount: Number(info.amount) || 0,
+            invoice_date: info.invoice_date || "2026-12-19",
+            due_date: info.due_date || "2026-12-19",
+            category: info.category || "General",
+            notes: info.notes || `Uploaded: ${selectedFile.name}`,
+            use_memory: true,
+          });
+
+          setStatus(
+            `Status: ${result.verification.status} | Risk: ${result.verification.risk_score}/100 | ${result.verification.reason}`
+          );
+        } catch (err) {
+          setStatus(`Error: ${err.message}`);
+        }
+      }
+    }, 700);
+  };
+
   return (
     <div className="upload-page">
       <div className="upload-heading">
         <div>
           <h1>Upload Invoice</h1>
-          <p>Upload your invoice for AI-powered review.</p>
+          <p>Receipt details are extracted automatically for AI review.</p>
         </div>
         <span className="upload-page-tag">
           <span className="upload-live-dot"></span>
@@ -106,7 +120,7 @@ export default function UploadInvoice() {
             <div className="upload-heading-icon">↑</div>
             <div>
               <h3>Upload Document</h3>
-              <p>Select or drag and drop your invoice.</p>
+              <p>Select or drag and drop your invoice document.</p>
             </div>
           </div>
 
@@ -117,7 +131,11 @@ export default function UploadInvoice() {
               setDragging(true);
             }}
             onDragLeave={() => setDragging(false)}
-            onDrop={handleDrop}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragging(false);
+              handleFileSelected(e.dataTransfer.files?.[0]);
+            }}
           >
             <div className="upload-cloud">↑</div>
             <h3>Drag and drop your invoice here</h3>
@@ -131,23 +149,22 @@ export default function UploadInvoice() {
               Browse Files
             </button>
 
-            <span>Supported: PDF, JPG, PNG</span>
+            <span>Supported formats: PDF, JPG, PNG</span>
             <span>Maximum size: 10 MB</span>
 
             <input
               ref={fileInputRef}
               type="file"
               accept=".pdf,.jpg,.jpeg,.png"
-              onChange={handleFileChange}
               hidden
+              onChange={(e) => {
+                handleFileSelected(e.target.files?.[0]);
+                e.target.value = "";
+              }}
             />
           </div>
 
-          {error && (
-            <div className="upload-error">
-              <span>!</span> {error}
-            </div>
-          )}
+          {error && <div className="upload-error"><span>!</span>{error}</div>}
 
           {selectedFile && (
             <div className="selected-file">
@@ -158,30 +175,48 @@ export default function UploadInvoice() {
                 <strong>{selectedFile.name}</strong>
                 <span>{formatSize(selectedFile.size)}</span>
               </div>
-              <span className="file-ready">Ready</span>
+              <span className="file-ready">{extracting ? "Reading..." : "Ready"}</span>
               <button
                 type="button"
                 className="remove-file"
-                onClick={removeFile}
-                disabled={processing}
+                disabled={processing || extracting}
+                onClick={() => {
+                  setSelectedFile(null);
+                  setExtractedData(null);
+                  setCompletedSteps([]);
+                  setStatus("");
+                  setError("");
+                }}
               >
                 Remove
               </button>
             </div>
           )}
 
+          {extractedData && (
+            <div className="panel" style={{ marginTop: "16px", padding: "14px" }}>
+              <strong>Auto-Extracted Receipt Details</strong>
+              <p style={{ marginTop: "6px" }}>
+                Vendor: <strong>{extractedData.supplier}</strong> · ID:{" "}
+                <strong>{extractedData.invoice_number}</strong> · Amount:{" "}
+                <strong>₹{extractedData.amount}</strong> · Due:{" "}
+                <strong>{extractedData.due_date}</strong>
+              </p>
+            </div>
+          )}
+
           <button
             type="button"
             className="process-button"
+            disabled={!selectedFile || processing || extracting}
             onClick={handleProcess}
-            disabled={!selectedFile || processing}
           >
-            {processing ? "Processing..." : "✦ Start AI Invoice Review"}
+            {processing ? "Processing..." : extracting ? "Extracting..." : "✦ Start AI Invoice Review"}
           </button>
 
           {status && (
             <div className="upload-success">
-              <strong>{processing ? "Processing" : "Demo Status"}</strong>
+              <strong>{processing || extracting ? "Processing" : "AI Review Result"}</strong>
               <p>{status}</p>
             </div>
           )}
@@ -189,8 +224,8 @@ export default function UploadInvoice() {
           <div className="upload-security">
             <span>🔒</span>
             <p>
-              This is a frontend demo. Backend upload and secure storage
-              integration is pending.
+              Connected to Finora backend for AI invoice risk verification and
+              memory recall.
             </p>
           </div>
         </div>
@@ -199,30 +234,25 @@ export default function UploadInvoice() {
           <div className="process-heading">
             <div>
               <h3>AI Processing Steps</h3>
-              <p>Invoice review workflow</p>
+              <p>How your invoice will be reviewed</p>
             </div>
             <span className="ai-badge">AI</span>
           </div>
 
           <div className="process-list">
-            {processingSteps.map((step, index) => {
+            {steps.map((step, index) => {
               const completed = completedSteps.includes(index + 1);
-              const active =
-                processing && completedSteps.length === index;
+              const current = processing && completedSteps.length === index;
 
               return (
                 <div
-                  key={step.number}
-                  className={`process-step ${
-                    completed ? "completed" : ""
-                  } ${active ? "current" : ""}`}
+                  className={`process-step ${completed ? "completed" : ""} ${current ? "current" : ""}`}
+                  key={step[0]}
                 >
-                  <div className="step-number">
-                    {completed ? "✓" : step.number}
-                  </div>
+                  <div className="step-number">{completed ? "✓" : step[0]}</div>
                   <div className="step-content">
-                    <strong>{step.title}</strong>
-                    <p>{step.description}</p>
+                    <strong>{step[1]}</strong>
+                    <p>{step[2]}</p>
                   </div>
                   {completed && <span className="step-check">✓</span>}
                 </div>
@@ -234,10 +264,7 @@ export default function UploadInvoice() {
             <span>✦</span>
             <div>
               <strong>Intelligent Invoice Review</strong>
-              <p>
-                OCR, validation, duplicate detection and risk assessment
-                will run through the connected backend.
-              </p>
+              <p>OCR, validation, duplicate detection and risk assessment will run through the connected backend.</p>
             </div>
           </div>
         </div>
@@ -246,26 +273,15 @@ export default function UploadInvoice() {
       <div className="upload-bottom-grid">
         <div className="upload-tip-card">
           <span className="tip-icon">📄</span>
-          <div>
-            <h4>Supported Documents</h4>
-            <p>PDF, JPG and PNG invoices.</p>
-          </div>
+          <div><h4>Supported Documents</h4><p>PDF documents and JPG/PNG invoice images.</p></div>
         </div>
-
         <div className="upload-tip-card">
           <span className="tip-icon">⚡</span>
-          <div>
-            <h4>Automated Review</h4>
-            <p>Prepare invoices for extraction and validation.</p>
-          </div>
+          <div><h4>Automated Review</h4><p>Prepare invoices for extraction and validation.</p></div>
         </div>
-
         <div className="upload-tip-card">
           <span className="tip-icon">🛡️</span>
-          <div>
-            <h4>Risk Detection</h4>
-            <p>Identify duplicate invoices and mismatches.</p>
-          </div>
+          <div><h4>Risk Detection</h4><p>Identify duplicate invoices and mismatched amounts.</p></div>
         </div>
       </div>
     </div>

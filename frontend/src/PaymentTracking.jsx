@@ -1,6 +1,7 @@
-
 import React, { useState } from "react";
 import "./PaymentTracking.css";
+import RemindersPanel from "./RemindersPanel";
+import { createReminder } from "./services/api";
 
 const initialPayments = [
   {
@@ -60,6 +61,7 @@ export default function PaymentTracking() {
   const [reminders, setReminders] = useState([]);
   const [filter, setFilter] = useState("All");
   const [autoReminder, setAutoReminder] = useState(true);
+  const [refreshKey, setRefreshKey] = useState(0);
 
   const formatCurrency = (amount) =>
     new Intl.NumberFormat("en-IN", {
@@ -101,8 +103,23 @@ export default function PaymentTracking() {
     0
   );
 
-  const sendReminder = (payment) => {
+  const sendReminder = async (payment) => {
     if (payment.paymentStatus === "Paid") return;
+
+    const nowTime = new Date().toTimeString().slice(0, 5);
+
+    try {
+      await createReminder({
+        title: `Follow up payment: ${payment.vendor}`,
+        due_date: payment.dueDate,
+        due_time: nowTime,
+        invoice_number: payment.invoice,
+        notes: `${payment.email} · ₹${Number(payment.amount).toLocaleString("en-IN")}`,
+      });
+      setRefreshKey((k) => k + 1);
+    } catch {
+      // fallback to session history if backend is offline
+    }
 
     const reminder = {
       id: Date.now(),
@@ -111,14 +128,10 @@ export default function PaymentTracking() {
       email: payment.email,
       amount: payment.amount,
       date: new Date().toLocaleString(),
-      status: "Demo reminder created",
+      status: `Saved (${nowTime})`,
     };
 
     setReminders((previous) => [reminder, ...previous]);
-
-    alert(
-      `Reminder created for ${payment.vendor}.\n\nThis is a frontend demo. Actual email delivery requires backend integration.`
-    );
   };
 
   const markAsPaid = (id) => {
@@ -380,10 +393,10 @@ export default function PaymentTracking() {
       </div>
 
       <p className="payment-disclaimer">
-        Demo mode: Reminder entries are stored in the current page
-        session only. Automatic scheduling and actual email delivery
-        require backend integration.
+        Reminders are persisted to backend storage via /api/reminders
+        with session history fallback.
       </p>
+      <RemindersPanel key={refreshKey} />
     </div>
   );
 }

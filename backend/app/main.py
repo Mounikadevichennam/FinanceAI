@@ -1,7 +1,10 @@
+from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.routes import invoices, memory
+load_dotenv()
+
+from app.routes import auth, chat, invoices, memory, reminders
 from app.services.db_service import init_db
 
 app = FastAPI(title="Finora AP Agent API", version="1.0.0")
@@ -21,8 +24,11 @@ def on_startup():
     print(f"[Finora Startup] Supabase DB connected: {db_ready}")
 
 
+app.include_router(auth.router)
+app.include_router(chat.router)
 app.include_router(invoices.router)
 app.include_router(memory.router)
+app.include_router(reminders.router)
 
 
 @app.get("/")
