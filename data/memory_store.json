@@ -1,0 +1,15 @@
+[
+  {
+    "id": "mem_1797649753384",
+    "type": "reviewer_decision",
+    "text": "Reviewer marked invoice INV-101 from Alpha Supplies (\u20b918,000) as Hold. Note: Wait for manager approval before paying",
+    "metadata": {
+      "invoice_number": "INV-101",
+      "supplier": "Alpha Supplies",
+      "amount": 18000.0,
+      "decision": "Hold",
+      "comment": "Wait for manager approval before paying"
+    },
+    "timestamp": "2026-12-19T08:39:13.384682Z"
+  }
+]
